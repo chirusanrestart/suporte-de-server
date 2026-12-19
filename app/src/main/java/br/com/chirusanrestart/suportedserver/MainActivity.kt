@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -61,6 +62,8 @@ private fun HomeScreen() {
     var downloadMessage by remember { mutableStateOf("Pronto para receber um link.") }
     var checkingConnection by remember { mutableStateOf(false) }
     var downloading by remember { mutableStateOf(false) }
+    var downloadBytes by remember { mutableStateOf(0L) }
+    var downloadTotalBytes by remember { mutableStateOf(-1L) }
     val scope = rememberCoroutineScope()
 
     Column(
@@ -175,6 +178,8 @@ private fun HomeScreen() {
                             downloadMessage = "Salve a chave X-API-Key nas configurações primeiro."
                         } else {
                             downloading = true
+                            downloadBytes = 0L
+                            downloadTotalBytes = -1L
                             downloadMessage = "Enviando solicitação para a API pelo Wi-Fi..."
                             scope.launch {
                                 try {
@@ -183,7 +188,11 @@ private fun HomeScreen() {
                                         baseUrl = apiUrl,
                                         apiKey = apiKey,
                                         mediaUrl = mediaUrl,
-                                        mode = selectedMode
+                                        mode = selectedMode,
+                                        onProgress = { received, total ->
+                                            downloadBytes = received
+                                            downloadTotalBytes = total ?: -1L
+                                        }
                                     )
                                     downloadMessage = "Download concluído: ${result.file.name}\nSalvo em: ${result.file.parent}"
                                 } catch (error: Exception) {
@@ -198,6 +207,31 @@ private fun HomeScreen() {
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(if (downloading) "Baixando..." else "Iniciar download")
+                }
+                if (downloading) {
+                    val progress = if (downloadTotalBytes > 0L) {
+                        (downloadBytes.toFloat() / downloadTotalBytes.toFloat()).coerceIn(0f, 1f)
+                    } else {
+                        null
+                    }
+                    if (progress == null) {
+                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                    } else {
+                        LinearProgressIndicator(
+                            progress = progress,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                    val receivedMb = downloadBytes / (1024.0 * 1024.0)
+                    val transferText = if (downloadTotalBytes > 0L) {
+                        val totalMb = downloadTotalBytes / (1024.0 * 1024.0)
+                        "Recebido %.2f MB de %.2f MB (%.0f%%)".format(
+                            java.util.Locale.getDefault(), receivedMb, totalMb, progress!! * 100f
+                        )
+                    } else {
+                        "Recebido %.2f MB".format(java.util.Locale.getDefault(), receivedMb)
+                    }
+                    Text(transferText, style = MaterialTheme.typography.bodySmall)
                 }
                 Text(downloadMessage, style = MaterialTheme.typography.bodySmall)
                 Text(
