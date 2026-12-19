@@ -1,9 +1,13 @@
 package br.com.chirusanrestart.suportedserver
 
+import android.Manifest
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -13,7 +17,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -30,13 +33,22 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import br.com.chirusanrestart.suportedserver.data.ApiKeyStore
 import br.com.chirusanrestart.suportedserver.data.ApiSettingsStore
-import br.com.chirusanrestart.suportedserver.net.ApiDownloader
 import br.com.chirusanrestart.suportedserver.net.ApiHealthCheck
+import br.com.chirusanrestart.suportedserver.work.TaskScheduler
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
+    private val notificationPermissionLauncher =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (
+            Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
         setContent {
             MaterialTheme {
                 Surface(modifier = Modifier.fillMaxSize()) {
@@ -61,9 +73,7 @@ private fun HomeScreen() {
     var connectionMessage by remember { mutableStateOf("Conexão ainda não testada.") }
     var downloadMessage by remember { mutableStateOf("Pronto para receber um link.") }
     var checkingConnection by remember { mutableStateOf(false) }
-    var downloading by remember { mutableStateOf(false) }
-    var downloadBytes by remember { mutableStateOf(0L) }
-    var downloadTotalBytes by remember { mutableStateOf(-1L) }
+    var schedulingDownload by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
     Column(
@@ -175,67 +185,36 @@ private fun HomeScreen() {
                             (parsed.scheme != "https" && parsed.scheme != "http")) {
                             downloadMessage = "Informe um link HTTP ou HTTPS válido."
                         } else if (apiKey.isBlank()) {
-                            downloadMessage = "Salve a chave X-API-Key nas configurações primeiro."
+                            downloadMessage = "Configure a chave X-API-Key nas configurações primeiro."
                         } else {
-                            downloading = true
-                            downloadBytes = 0L
-                            downloadTotalBytes = -1L
-                            downloadMessage = "Enviando solicitação para a API pelo Wi-Fi..."
+                            schedulingDownload = true
+                            downloadMessage = "Salvando configuração e preparando a tarefa..."
                             scope.launch {
                                 try {
-                                    val result = ApiDownloader.download(
+                                    ApiSettingsStore.saveApiBaseUrl(context, apiUrl)
+                                    ApiKeyStore.saveApiKey(context, apiKey)
+                                    val workId = TaskScheduler.scheduleDownload(
                                         context = context,
-                                        baseUrl = apiUrl,
-                                        apiKey = apiKey,
                                         mediaUrl = mediaUrl,
-                                        mode = selectedMode,
-                                        onProgress = { received, total ->
-                                            downloadBytes = received
-                                            downloadTotalBytes = total ?: -1L
-                                        }
+                                        mode = selectedMode
                                     )
-                                    downloadMessage = "Download concluído: ${result.file.name}\nSalvo em: ${result.file.parent}"
+                                    downloadMessage = "Download agendado em segundo plano. ID: $workId. Acompanhe pela notificação."
                                 } catch (error: Exception) {
-                                    downloadMessage = error.message ?: "Falha no download."
+                                    downloadMessage = error.message ?: "Não foi possível agendar o download."
                                 } finally {
-                                    downloading = false
+                                    schedulingDownload = false
                                 }
                             }
                         }
                     },
-                    enabled = !downloading,
+                    enabled = !schedulingDownload,
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text(if (downloading) "Baixando..." else "Iniciar download")
-                }
-                if (downloading) {
-                    val progress = if (downloadTotalBytes > 0L) {
-                        (downloadBytes.toFloat() / downloadTotalBytes.toFloat()).coerceIn(0f, 1f)
-                    } else {
-                        null
-                    }
-                    if (progress == null) {
-                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                    } else {
-                        LinearProgressIndicator(
-                            progress = progress,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    }
-                    val receivedMb = downloadBytes / (1024.0 * 1024.0)
-                    val transferText = if (downloadTotalBytes > 0L) {
-                        val totalMb = downloadTotalBytes / (1024.0 * 1024.0)
-                        "Recebido %.2f MB de %.2f MB (%.0f%%)".format(
-                            java.util.Locale.getDefault(), receivedMb, totalMb, progress!! * 100f
-                        )
-                    } else {
-                        "Recebido %.2f MB".format(java.util.Locale.getDefault(), receivedMb)
-                    }
-                    Text(transferText, style = MaterialTheme.typography.bodySmall)
+                    Text(if (schedulingDownload) "Agendando..." else "Iniciar download")
                 }
                 Text(downloadMessage, style = MaterialTheme.typography.bodySmall)
                 Text(
-                    "Os arquivos são gravados na pasta privada de downloads do app. Use apenas mídias que você tem autorização para baixar.",
+                    "O download continua em segundo plano com notificação. A transferência exige Wi-Fi. Use apenas mídias que você tem autorização para baixar.",
                     style = MaterialTheme.typography.bodySmall
                 )
             }

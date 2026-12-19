@@ -32,7 +32,7 @@ object ApiDownloader {
         apiKey: String,
         mediaUrl: String,
         mode: String,
-        onProgress: (Long, Long?) -> Unit = { _, _ -> }
+        onProgress: suspend (Long, Long?) -> Unit = { _, _ -> }
     ): DownloadResult = withContext(Dispatchers.IO) {
         check(WifiOnly.isConnectedToWifi(context)) {
             "Conecte-se ao Wi-Fi antes de iniciar o download."
@@ -63,17 +63,17 @@ object ApiDownloader {
             if (!response.isSuccessful) {
                 val errorBody = response.body?.string().orEmpty()
                 val message = try {
-                    JSONObject(errorBody).optString("error").ifBlank { "HTTP ${response.code}" }
+                    JSONObject(errorBody).optString("error").ifBlank { "HTTP " + response.code }
                 } catch (_: Exception) {
-                    "HTTP ${response.code}"
+                    "HTTP " + response.code
                 }
-                throw IOException("A API recusou o download: $message")
+                throw IOException("A API recusou o download: " + message)
             }
 
             val body = response.body ?: throw IOException("A API retornou uma resposta vazia.")
             val contentType = body.contentType()?.toString().orEmpty()
             val totalBytes = body.contentLength().takeIf { it > 0L }
-            withContext(Dispatchers.Main) { onProgress(0L, totalBytes) }
+            onProgress(0L, totalBytes)
             if (contentType.startsWith("application/json", ignoreCase = true)) {
                 val errorBody = body.string()
                 val message = try { JSONObject(errorBody).optString("error") } catch (_: Exception) { "" }
@@ -87,7 +87,7 @@ object ApiDownloader {
             }
 
             val disposition = response.header("Content-Disposition").orEmpty()
-            val suggestedName = Regex("filename\\*?=(?:UTF-8''|\")?([^;\"\r\n]+)", RegexOption.IGNORE_CASE)
+            val suggestedName = Regex("""filename\*?=(?:UTF-8''|")?([^;"\r\n]+)""", RegexOption.IGNORE_CASE)
                 .find(disposition)?.groupValues?.getOrNull(1)
                 ?.trim()?.trim('"')?.substringAfterLast('/')?.substringAfterLast('\\')
             val safeName = suggestedName
@@ -96,7 +96,8 @@ object ApiDownloader {
                 ?.takeIf { it.isNotBlank() }
             val extension = if (mode == "audio") "m4a" else "mp4"
             val timestamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())
-            val output = File(directory, safeName ?: "download-$timestamp.$extension")
+            val outputName = safeName ?: "download-" + timestamp + "." + extension
+            val output = File(directory, outputName)
 
             try {
                 body.byteStream().use { input ->
@@ -108,9 +109,7 @@ object ApiDownloader {
                             if (count < 0) break
                             destination.write(buffer, 0, count)
                             copied += count
-                            withContext(Dispatchers.Main) {
-                                onProgress(copied, totalBytes)
-                            }
+                            onProgress(copied, totalBytes)
                         }
                         destination.flush()
                     }
