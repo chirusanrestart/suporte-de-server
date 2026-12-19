@@ -1,0 +1,25 @@
+package br.com.chirusanrestart.suportedserver.work
+
+import android.content.Context
+import androidx.work.CoroutineWorker
+import androidx.work.WorkerParameters
+
+/**
+ * Placeholder seguro: não inicia downloads nem processamento sem API,
+ * autenticação e consentimento configurados.
+ */
+class QueueSyncWorker(
+    appContext: Context,
+    params: WorkerParameters
+) : CoroutineWorker(appContext, params) {
+    override suspend fun doWork(): Result {
+        val ownerId = inputData.getString("owner_id")
+            ?: return Result.failure()
+
+        if (ownerId.isBlank()) return Result.failure()
+
+        // TODO: consultar somente a fila autenticada deste usuário.
+        // Retornar retry para falhas transitórias após implementar a API.
+        return Result.success()
+    }
+}
