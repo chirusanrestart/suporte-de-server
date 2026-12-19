@@ -3,14 +3,13 @@
 Aplicativo Android nativo para gerenciar tarefas de mídia autorizada e contribuir voluntariamente com o processamento do servidor.
 
 ## Estado atual
-Este repositório começa como um esqueleto Android. A primeira etapa estabelece:
-- Kotlin + Jetpack Compose;
-- fila local persistente por instalação/conta;
-- WorkManager para tarefas adiáveis e recuperação após reinício;
-- comunicação HTTP com a API, sem credenciais embutidas;
-- separação entre tarefas pessoais e tarefas voluntárias.
-
-Também existe um primeiro adaptador Python de servidor em server/downloader, que faz uma única tentativa normal com yt-dlp para fontes cujo download foi autorizado pelo titular. Ele ainda não está conectado a uma API de backend.
+- Kotlin + Jetpack Compose.
+- Room para persistência local das tarefas.
+- DataStore Preferences para salvar a URL da API no armazenamento privado do app.
+- URL inicial preenchida com https://melissa-api-server.hostless.app; o usuário pode alterar e salvar outra URL na tela inicial.
+- WorkManager para tarefas adiáveis e recuperação após reinício.
+- Tarefas em segundo plano exigem rede não tarifada e o worker confirma transporte Wi-Fi, sem executar em dados móveis.
+- Adaptador Python de servidor em server/downloader para uma única tentativa normal com yt-dlp, condicionado à autorização para baixar/processar a fonte. Ainda não está conectado a um backend funcional.
 
 ## Regras de funcionamento
 - Cada conta só consulta e altera suas próprias tarefas.
@@ -19,8 +18,8 @@ Também existe um primeiro adaptador Python de servidor em server/downloader, qu
 - O adaptador yt-dlp não configura cookies, proxies, credenciais externas ou opções para contornar restrições. Se a tentativa falhar, a tarefa deve ser marcada como falha e a fila deve seguir.
 - Só aceitar fontes e operações cujo download/processamento seja autorizado pelo titular.
 
-## Configuração
-Defina a URL da API em local.properties como API_BASE_URL=https://seu-servidor/. Não coloque tokens ou segredos no repositório.
+## Build
+O workflow Android Build usa Java 17 e Gradle 8.9, executa assembleDebug e publica o APK como artefato do GitHub Actions.
 
 ## Próximas etapas
 1. Implementar o backend de autenticação e isolamento por usuário.
