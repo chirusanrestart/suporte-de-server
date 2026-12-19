@@ -26,6 +26,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import br.com.chirusanrestart.suportedserver.data.ApiSettingsStore
+import br.com.chirusanrestart.suportedserver.net.ApiHealthCheck
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
@@ -48,6 +49,8 @@ private fun HomeScreen() {
         .collectAsState(initial = ApiSettingsStore.DEFAULT_API_URL)
     var apiUrl by remember(savedUrl) { mutableStateOf(savedUrl) }
     var saveMessage by remember { mutableStateOf("Endereço padrão carregado.") }
+    var connectionMessage by remember { mutableStateOf("Conexão ainda não testada.") }
+    var checkingConnection by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
     Column(
@@ -90,6 +93,28 @@ private fun HomeScreen() {
                     Text("Salvar endereço")
                 }
                 Text(saveMessage, style = MaterialTheme.typography.bodySmall)
+                Button(
+                    onClick = {
+                        val parsed = Uri.parse(apiUrl.trim())
+                        val valid = parsed.host?.isNotBlank() == true &&
+                            (parsed.scheme == "https" || parsed.scheme == "http")
+                        if (!valid) {
+                            connectionMessage = "Endereço inválido. Salve um endereço HTTP ou HTTPS."
+                        } else {
+                            checkingConnection = true
+                            connectionMessage = "Testando conexão pelo Wi-Fi..."
+                            scope.launch {
+                                connectionMessage = ApiHealthCheck.check(context, apiUrl)
+                                checkingConnection = false
+                            }
+                        }
+                    },
+                    enabled = !checkingConnection,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(if (checkingConnection) "Testando..." else "Testar conexão")
+                }
+                Text(connectionMessage, style = MaterialTheme.typography.bodySmall)
                 Text(
                     "O endereço fica salvo localmente no armazenamento privado do app.",
                     style = MaterialTheme.typography.bodySmall
