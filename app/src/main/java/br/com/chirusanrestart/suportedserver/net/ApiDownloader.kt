@@ -84,7 +84,7 @@ object ApiDownloader {
             }
 
             val disposition = response.header("Content-Disposition").orEmpty()
-            val suggestedName = Regex("filename\*?=(?:UTF-8''|\")?([^;\"\r\n]+)", RegexOption.IGNORE_CASE)
+            val suggestedName = Regex("filename\\*?=(?:UTF-8''|\")?([^;\"\r\n]+)", RegexOption.IGNORE_CASE)
                 .find(disposition)?.groupValues?.getOrNull(1)
                 ?.trim()?.trim('"')?.substringAfterLast('/')?.substringAfterLast('\\')
             val safeName = suggestedName
