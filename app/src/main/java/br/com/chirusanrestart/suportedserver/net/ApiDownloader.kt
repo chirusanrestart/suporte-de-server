@@ -31,7 +31,8 @@ object ApiDownloader {
         baseUrl: String,
         apiKey: String,
         mediaUrl: String,
-        mode: String
+        mode: String,
+        onProgress: (Long, Long?) -> Unit = { _, _ -> }
     ): DownloadResult = withContext(Dispatchers.IO) {
         check(WifiOnly.isConnectedToWifi(context)) {
             "Conecte-se ao Wi-Fi antes de iniciar o download."
@@ -71,6 +72,8 @@ object ApiDownloader {
 
             val body = response.body ?: throw IOException("A API retornou uma resposta vazia.")
             val contentType = body.contentType()?.toString().orEmpty()
+            val totalBytes = body.contentLength().takeIf { it > 0L }
+            withContext(Dispatchers.Main) { onProgress(0L, totalBytes) }
             if (contentType.startsWith("application/json", ignoreCase = true)) {
                 val errorBody = body.string()
                 val message = try { JSONObject(errorBody).optString("error") } catch (_: Exception) { "" }
@@ -98,7 +101,18 @@ object ApiDownloader {
             try {
                 body.byteStream().use { input ->
                     output.outputStream().buffered().use { destination ->
-                        input.copyTo(destination, 64 * 1024)
+                        val buffer = ByteArray(64 * 1024)
+                        var copied = 0L
+                        while (true) {
+                            val count = input.read(buffer)
+                            if (count < 0) break
+                            destination.write(buffer, 0, count)
+                            copied += count
+                            withContext(Dispatchers.Main) {
+                                onProgress(copied, totalBytes)
+                            }
+                        }
+                        destination.flush()
                     }
                 }
             } catch (error: Exception) {
