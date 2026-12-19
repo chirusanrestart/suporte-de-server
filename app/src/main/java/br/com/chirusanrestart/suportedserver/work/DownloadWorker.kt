@@ -54,15 +54,15 @@ class DownloadWorker(
                 mediaUrl = mediaUrl,
                 mode = mode,
                 onProgress = { received, total ->
-                    DownloadHistoryStore.setProgress(
-                        applicationContext,
-                        historyId,
-                        received,
-                        total
-                    )
                     val now = android.os.SystemClock.elapsedRealtime()
                     if (received == 0L || now - lastNotificationUpdate >= NOTIFICATION_UPDATE_INTERVAL_MS) {
                         lastNotificationUpdate = now
+                        DownloadHistoryStore.setProgress(
+                            applicationContext,
+                            historyId,
+                            received,
+                            total
+                        )
                         setProgress(
                             workDataOf(
                                 KEY_RECEIVED_BYTES to received,
