@@ -8,8 +8,8 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 
 /**
- * Enfileira trabalho recuperável. A execução real só será conectada
- * depois que o contrato da API e as permissões do usuário estiverem definidos.
+ * Enfileira trabalho recuperável. O WorkManager só libera a tarefa em rede
+ * não tarifada; o worker também confirma que o transporte ativo é Wi-Fi.
  */
 object TaskScheduler {
     fun scheduleSync(context: Context, ownerId: String) {
@@ -18,7 +18,7 @@ object TaskScheduler {
             .setInputData(androidx.work.workDataOf("owner_id" to ownerId))
             .setConstraints(
                 Constraints.Builder()
-                    .setRequiredNetworkType(NetworkType.CONNECTED)
+                    .setRequiredNetworkType(NetworkType.UNMETERED)
                     .build()
             )
             .build()
