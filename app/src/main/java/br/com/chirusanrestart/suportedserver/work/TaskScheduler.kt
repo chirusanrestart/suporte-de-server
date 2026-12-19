@@ -8,6 +8,7 @@ import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.workDataOf
+import br.com.chirusanrestart.suportedserver.data.DownloadHistoryStore
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 
@@ -16,7 +17,7 @@ import java.util.concurrent.TimeUnit
  * O worker de download confirma novamente que a conexão ativa é Wi-Fi.
  */
 object TaskScheduler {
-    fun scheduleDownload(
+    suspend fun scheduleDownload(
         context: Context,
         mediaUrl: String,
         mode: String
@@ -38,6 +39,13 @@ object TaskScheduler {
             )
             .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
             .build()
+
+        DownloadHistoryStore.insertQueued(
+            context = context,
+            id = request.id.toString(),
+            mediaUrl = mediaUrl.trim(),
+            mode = mode
+        )
 
         WorkManager.getInstance(context).enqueueUniqueWork(
             "media-download-${request.id}",

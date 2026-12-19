@@ -12,6 +12,7 @@ import androidx.work.WorkerParameters
 import androidx.work.workDataOf
 import br.com.chirusanrestart.suportedserver.data.ApiKeyStore
 import br.com.chirusanrestart.suportedserver.data.ApiSettingsStore
+import br.com.chirusanrestart.suportedserver.data.DownloadHistoryStore
 import br.com.chirusanrestart.suportedserver.net.ApiDownloader
 import br.com.chirusanrestart.suportedserver.net.WifiOnly
 import kotlinx.coroutines.flow.first
@@ -25,20 +26,25 @@ class DownloadWorker(
     override suspend fun doWork(): Result {
         val mediaUrl = inputData.getString(KEY_MEDIA_URL) ?: return Result.failure()
         val mode = inputData.getString(KEY_MODE) ?: return Result.failure()
+        val historyId = id.toString()
 
         createNotificationChannel()
         setForeground(foregroundInfo("Preparando solicitação à API...", null, null))
 
         if (!WifiOnly.isConnectedToWifi(applicationContext)) {
+            DownloadHistoryStore.setWaitingForWifi(applicationContext, historyId)
             return Result.retry()
         }
 
         val baseUrl = ApiSettingsStore.apiBaseUrl(applicationContext).first()
         val apiKey = ApiKeyStore.apiKey(applicationContext).first()
         if (apiKey.isBlank()) {
-            return Result.failure(workDataOf(KEY_ERROR to "A chave da API não está configurada."))
+            val message = "A chave da API não está configurada."
+            DownloadHistoryStore.setFailed(applicationContext, historyId, message)
+            return Result.failure(workDataOf(KEY_ERROR to message))
         }
 
+        DownloadHistoryStore.setRunning(applicationContext, historyId)
         var lastNotificationUpdate = 0L
         return try {
             val result = ApiDownloader.download(
@@ -48,6 +54,12 @@ class DownloadWorker(
                 mediaUrl = mediaUrl,
                 mode = mode,
                 onProgress = { received, total ->
+                    DownloadHistoryStore.setProgress(
+                        applicationContext,
+                        historyId,
+                        received,
+                        total
+                    )
                     val now = android.os.SystemClock.elapsedRealtime()
                     if (received == 0L || now - lastNotificationUpdate >= NOTIFICATION_UPDATE_INTERVAL_MS) {
                         lastNotificationUpdate = now
@@ -67,6 +79,12 @@ class DownloadWorker(
                     }
                 }
             )
+            DownloadHistoryStore.setCompleted(
+                applicationContext,
+                historyId,
+                result.file.absolutePath,
+                result.file.name
+            )
             Result.success(
                 workDataOf(
                     KEY_FILE_PATH to result.file.absolutePath,
@@ -74,8 +92,13 @@ class DownloadWorker(
                 )
             )
         } catch (error: Exception) {
-            if (error is kotlinx.coroutines.CancellationException) throw error
-            Result.failure(workDataOf(KEY_ERROR to (error.message ?: "Falha no download.")))
+            if (error is kotlinx.coroutines.CancellationException) {
+                DownloadHistoryStore.setCancelled(applicationContext, historyId)
+                throw error
+            }
+            val message = error.message ?: "Falha no download."
+            DownloadHistoryStore.setFailed(applicationContext, historyId, message)
+            Result.failure(workDataOf(KEY_ERROR to message))
         }
     }
 
