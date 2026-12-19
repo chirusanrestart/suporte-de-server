@@ -6,6 +6,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -24,8 +25,11 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import br.com.chirusanrestart.suportedserver.data.ApiKeyStore
 import br.com.chirusanrestart.suportedserver.data.ApiSettingsStore
+import br.com.chirusanrestart.suportedserver.net.ApiDownloader
 import br.com.chirusanrestart.suportedserver.net.ApiHealthCheck
 import kotlinx.coroutines.launch
 
@@ -47,10 +51,16 @@ private fun HomeScreen() {
     val context = LocalContext.current
     val savedUrl by ApiSettingsStore.apiBaseUrl(context)
         .collectAsState(initial = ApiSettingsStore.DEFAULT_API_URL)
+    val savedApiKey by ApiKeyStore.apiKey(context).collectAsState(initial = "")
     var apiUrl by remember(savedUrl) { mutableStateOf(savedUrl) }
+    var apiKey by remember(savedApiKey) { mutableStateOf(savedApiKey) }
+    var mediaUrl by remember { mutableStateOf("") }
+    var selectedMode by remember { mutableStateOf("video") }
     var saveMessage by remember { mutableStateOf("Endereço padrão carregado.") }
     var connectionMessage by remember { mutableStateOf("Conexão ainda não testada.") }
+    var downloadMessage by remember { mutableStateOf("Pronto para receber um link.") }
     var checkingConnection by remember { mutableStateOf(false) }
+    var downloading by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
     Column(
@@ -58,20 +68,27 @@ private fun HomeScreen() {
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Text("Suporte de Server", style = MaterialTheme.typography.headlineMedium)
-        Text("Gerencie suas tarefas e acompanhe sua contribuição.")
+        Text("Downloads autorizados e processamento pelo servidor.")
 
         Card {
             Column(
                 Modifier.fillMaxWidth().padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Text("Configuração da API", style = MaterialTheme.typography.titleMedium)
+                Text("Conexão com a API", style = MaterialTheme.typography.titleMedium)
                 OutlinedTextField(
                     value = apiUrl,
                     onValueChange = { apiUrl = it },
                     modifier = Modifier.fillMaxWidth(),
                     label = { Text("Endereço da API") },
-                    placeholder = { Text("https://seu-servidor.com") },
+                    singleLine = true
+                )
+                OutlinedTextField(
+                    value = apiKey,
+                    onValueChange = { apiKey = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("Chave da API (X-API-Key)") },
+                    visualTransformation = PasswordVisualTransformation(),
                     singleLine = true
                 )
                 Button(
@@ -84,13 +101,14 @@ private fun HomeScreen() {
                         } else {
                             scope.launch {
                                 ApiSettingsStore.saveApiBaseUrl(context, apiUrl)
-                                saveMessage = "Endereço salvo neste dispositivo."
+                                ApiKeyStore.saveApiKey(context, apiKey)
+                                saveMessage = "Endereço e chave salvos neste dispositivo."
                             }
                         }
                     },
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text("Salvar endereço")
+                    Text("Salvar configuração")
                 }
                 Text(saveMessage, style = MaterialTheme.typography.bodySmall)
                 Button(
@@ -99,7 +117,7 @@ private fun HomeScreen() {
                         val valid = parsed.host?.isNotBlank() == true &&
                             (parsed.scheme == "https" || parsed.scheme == "http")
                         if (!valid) {
-                            connectionMessage = "Endereço inválido. Salve um endereço HTTP ou HTTPS."
+                            connectionMessage = "Endereço inválido. Use HTTP ou HTTPS."
                         } else {
                             checkingConnection = true
                             connectionMessage = "Testando conexão pelo Wi-Fi..."
@@ -116,7 +134,74 @@ private fun HomeScreen() {
                 }
                 Text(connectionMessage, style = MaterialTheme.typography.bodySmall)
                 Text(
-                    "O endereço fica salvo localmente no armazenamento privado do app.",
+                    "A chave é protegida com Android Keystore e fica armazenada localmente.",
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
+        }
+
+        Card {
+            Column(
+                Modifier.fillMaxWidth().padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text("Novo download", style = MaterialTheme.typography.titleMedium)
+                OutlinedTextField(
+                    value = mediaUrl,
+                    onValueChange = { mediaUrl = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("Link da mídia") },
+                    placeholder = { Text("https://...") },
+                    singleLine = true
+                )
+                Text("Formato")
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        onClick = { selectedMode = "video" },
+                        enabled = selectedMode != "video"
+                    ) { Text("Vídeo") }
+                    Button(
+                        onClick = { selectedMode = "audio" },
+                        enabled = selectedMode != "audio"
+                    ) { Text("Áudio") }
+                }
+                Button(
+                    onClick = {
+                        val parsed = Uri.parse(mediaUrl.trim())
+                        if (parsed.host.isNullOrBlank() ||
+                            (parsed.scheme != "https" && parsed.scheme != "http")) {
+                            downloadMessage = "Informe um link HTTP ou HTTPS válido."
+                        } else if (apiKey.isBlank()) {
+                            downloadMessage = "Salve a chave X-API-Key nas configurações primeiro."
+                        } else {
+                            downloading = true
+                            downloadMessage = "Enviando solicitação para a API pelo Wi-Fi..."
+                            scope.launch {
+                                try {
+                                    val result = ApiDownloader.download(
+                                        context = context,
+                                        baseUrl = apiUrl,
+                                        apiKey = apiKey,
+                                        mediaUrl = mediaUrl,
+                                        mode = selectedMode
+                                    )
+                                    downloadMessage = "Download concluído: ${result.file.name}\nSalvo em: ${result.file.parent}"
+                                } catch (error: Exception) {
+                                    downloadMessage = error.message ?: "Falha no download."
+                                } finally {
+                                    downloading = false
+                                }
+                            }
+                        }
+                    },
+                    enabled = !downloading,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(if (downloading) "Baixando..." else "Iniciar download")
+                }
+                Text(downloadMessage, style = MaterialTheme.typography.bodySmall)
+                Text(
+                    "Os arquivos são gravados na pasta privada de downloads do app. Use apenas mídias que você tem autorização para baixar.",
                     style = MaterialTheme.typography.bodySmall
                 )
             }
@@ -124,16 +209,10 @@ private fun HomeScreen() {
 
         Card {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("Minhas tarefas", style = MaterialTheme.typography.titleMedium)
-                Text("A fila pessoal aparecerá aqui quando a API estiver conectada.")
+                Text("Fila e contribuição", style = MaterialTheme.typography.titleMedium)
+                Text("A fila multiusuário e a contribuição em segundo plano ainda dependem da API de tarefas, que não existe no contrato atual.")
             }
         }
-        Card {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("Contribuição voluntária", style = MaterialTheme.typography.titleMedium)
-                Text("O processamento em segundo plano será ativado somente após consentimento.")
-            }
-        }
-        Text("Rede: tarefas em segundo plano somente por Wi-Fi.", style = MaterialTheme.typography.bodySmall)
+        Text("Rede: as chamadas e os downloads do app exigem Wi-Fi.", style = MaterialTheme.typography.bodySmall)
     }
 }
