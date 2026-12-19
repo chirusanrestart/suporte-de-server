@@ -74,6 +74,10 @@ def download_authorized_video(
         "noplaylist": True,
         "quiet": True,
         "no_warnings": True,
+        "retries": 0,
+        "fragment_retries": 0,
+        "extractor_retries": 0,
+        "file_access_retries": 0,
         "progress_hooks": [capture_progress],
     }
 
